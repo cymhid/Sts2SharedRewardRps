@@ -1,0 +1,76 @@
+You are executing **Milestone M6 (`v1.0.2` — Bugfixes & UX Polish from 3-Player Real Multiplayer Playtest)** for `SharedRewardRps` (`D:\Administrator\Desktop\Sts2SharedRewardRps`).
+
+First, read `AGENTS.md`, `docs/dev_notes.md`, `src/Patches/RewardsInterceptPatches.cs`, `src/Patches/RewardDraftFlow.cs`, `src/Patches/CardDraftPool.cs`, `src/Patches/RewardAwardExecutor.cs`, `src/Net/SharedDraftSession.cs`, `src/UI/SharedDraftOverlay.cs`, `src/UI/SharedRelicDraftOverlay.cs`, `src/UI/SharedCardDraftOverlay.cs`, and `src/UI/DraftVoteBadges.cs`.
+
+### Tools Available
+- `.NET 9.0 SDK`: `C:\Program Files\dotnet\dotnet.exe`
+- `ilspycmd 9.1.0.7988`: `C:\Users\Administrator\.dotnet\tools\ilspycmd.exe`
+
+### M6 Objectives (Fix 2 Verified Bugs + Implement 3 Enhancements)
+
+#### Bug 1 (CRITICAL): Reloading Save (SL) in Pre-Finished CombatRoom Freezes on Black Screen
+- **Verified root cause**:
+  - In `.decompiled/CombatRoom.cs:238-274`, `StartPreFinishedCombat()` (called on Save/Load reload inside `CombatRoom.EnterInternal` while the black transition curtain is still up!) calls `await OfferRoomEndRewards()`.
+  - Vanilla `CombatRoom.OfferRoomEndRewards()` ONLY awaits `RewardsCmd.GenerateForRoomEnd` + `Hook.BeforeCombatRewardOffered`, and then fires `TaskHelper.RunSafely(reward.Offer())` WITHOUT awaiting it, so `EnterInternal()` returns immediately and the black loading screen fades out!
+  - Currently `RewardsInterceptPatches.Offer(...)` awaits `flow.Relics.Draft(sets)` and `flow.Cards.Draft(sets)` INSIDE the returned `Task` of `OfferRoomEndRewards()`, deadlocking `EnterInternal` under a permanent black curtain when reloading a save!
+  - Also `godot.log` showed `System.ObjectDisposedException: Cannot access a disposed object.` right after `LobbyBeginLoadedRunMessage` during reload.
+- **Fix**:
+  - In `RewardsInterceptPatches.Offer(...)`, await ONLY reward generation (`RewardsCmd.GenerateForRoomEnd`) and `Hook.BeforeCombatRewardOffered`, and then launch the shared draft + `set.Offer()` sequence via `TaskHelper.RunSafely(...)` so `OfferRoomEndRewards()` returns immediately just like vanilla!
+  - Audit lifecycle reset on run reload (`RunStartedEvent` / `RoomEnteringEvent` / `MainMenuReadyEvent` / `RunEndedEvent`) and `RewardDraftFlow.Dispose()` / `SharedDraftOverlay` to eliminate any `ObjectDisposedException` (e.g., never access `_lifetime.Token` or `_lifetime.Cancel()` after `_lifetime.Dispose()`, guard all deferred callbacks with `IsCurrent` & `GodotObject.IsInstanceValid`).
+  - Also verify timing if `StartPreFinishedCombat()` runs while `NOverlayStack.Instance` is ready and `NMapScreen.Instance` travel flag is toggled — ensure map travel state is safely restored and the shared overlay opens cleanly on top once the room finishes entering!
+
+#### Bug 2A: Relic HoverTip Jumps to Far Right Edge of Screen on First 2 Relics
+- **Verified root cause**: `SharedRelicDraftOverlay.cs:77-121` (`FitTipInGutter`) teleports `_activeTip` all the way to `ItemArea.End.X + 12` (the far right edge of the screen) whenever the tooltip intersects any neighboring relic cell.
+- **Fix**:
+  - Remove `FitTipInGutter`!
+  - Position relic hover tips cleanly **directly below the hovered relic** (centered horizontally beneath the relic icon, clamped to viewport left/right/bottom bounds — matching vanilla Treasure Room behavior!), so hovering relic 1, 2, 3 always shows the tooltip right beneath that relic without jumping across the screen or obscuring adjacent relics!
+
+#### Bug 2B: Occasionally Unselectable Relic
+- **Verified root cause**: `SharedRelicDraftOverlay.cs:62` attaches `holder.Ready += holder.Disable;`. If `holder._Ready()` runs AFTER `ShowRound()` has already called `holder.Enable()`, that late `Ready` callback permanently disables the relic holder!
+- **Fix**:
+  - Remove `holder.Ready += holder.Disable;` completely.
+  - Track desired selectability cleanly per tile so `Enable()`/`Disable()` is applied consistently both before and after `_Ready()`, never clobbering an enabled tile.
+  - Audit `NTreasureRoomRelicHolder`, `DraftVoteBadges`, `_handLayer`, and `_blockedRelics` to ensure nothing can accidentally intercept mouse clicks or leave an eligible relic unclickable.
+
+#### Enhancement 1: Display Player Vote Avatar Badges on Skip & Personal Alternative Buttons
+- Attach `DraftVoteBadges` (native circular player portrait icons) to the **Skip button** AND every **personal `CardRewardAlternative` button** (`NCardRewardAlternativeButton`) in `SharedDraftOverlay`!
+- Whenever the local player or any teammate selects Skip (`DraftChoice.Skip`) or a personal alternative (`DraftChoice.AlternativeVote(i)`), immediately show their circular character portrait icon on/beside that button (and update/remove it cleanly when they switch votes or when the round resolves).
+- Note: For personal alternatives (which only exist for the player who owns that relic, e.g., Pael's Wing / Driftwood), show that player's avatar on their alternative button when they select it (and for teammates who don't see that button, optionally show their avatar on Skip or a clean subtle indicator if helpful; definitely show the local player's own avatar on their clicked alternative button and everyone's avatars on Skip!).
+
+#### Enhancement 2: Allow Freely Switching Votes Until the Last Player Confirms (Vanilla Treasure Room Behavior)
+- Just like vanilla `TreasureRoomRelicSynchronizer`:
+  - In `SharedDraftSession.TryVote(int seat, int item)`: allow an active seat to **change/overwrite** their vote (`_votes[seat] = item`) as long as the item/option is valid and the round has not resolved yet! (Return `true` when accepted and changed; return `false` if voting for the exact same choice already recorded.)
+  - In `RewardDraftFlow`:
+    - Keep choices unlocked for active seats even after they cast a vote, right up until ALL active seats have voted (`CanResolve` becomes true on host, which locks voting and broadcasts `RoundResolved`).
+    - When the local player clicks a different relic, card, Skip, or alternative before the round resolves, send the new `Vote` to the host; avoid permanently locking UI on `_pendingVote` (allow switching to a different choice while waiting for others, only blocking redundant clicks on the already-chosen/pending same choice, and clear `_pendingVote` when echoed or superseded).
+    - On the host: accept updated votes while `_collecting` is true, echo updated `Vote` packets to all peers so everyone's avatar icons move live between items/Skip/alternatives, and resolve as soon as `CanResolve` is true.
+    - Make sure in solo debug AI mode (`SoloDebugAiPlayers > 0`), voting still resolves cleanly (AI votes after the human's vote as before, or confirm solo flow stays smooth).
+
+#### Enhancement 3: Fair `Glitter` ("华彩亮片") Relic Behavior in Shared Card Pools
+- Verified from `sts2.dll`: `MegaCrit.Sts2.Core.Models.Relics.Glitter` overrides `TryModifyCardRewardOptionsLate` to clone each of the owner's 3 reward cards and call `CardCmd.Enchant<Glam>(card2, 1m)`.
+- **Desired behavior**:
+  - Only players who OWN `Glitter` should get `Glam` (重放) on cards they win from the shared card pool — teammates who do NOT own `Glitter` must NOT steal `Glam`-enchanted cards just because a card originated from the `Glitter` owner's pool, AND a `Glitter` owner SHOULD get `Glam` even when winning a card that originally came from a teammate's pool!
+- **Implementation**:
+  - Inspect `CardModel` (via `ilspycmd` if needed) to verify the exact safe API to check/clear a `Glam` enchantment (e.g., `ClearEnchantmentInternal` / `Enchantment` / `CardCreationResult` modifying relics / cloning base card while preserving upgrades & other properties) AND verify `CardCmd.Enchant<Glam>(card, 1m)` during award commit.
+  - When a `CardReward` enters a **shared card pool** (`CardDraftPool.Build`):
+    - If `reward.Player` owns `Glitter` AND a card in `reward.Cards` has `Glam` applied by `Glitter` (check `CardCreationResult` or `card.Enchantment is Glam`), strip that `Glitter`-sourced `Glam` cleanly ONLY when the slot is committed/used as a shared pool (do NOT mutate cards if the slot falls back to personal rewards!).
+    - Wait — be super careful about **fingerprint determinism and fallback safety**:
+      - Better design: keep the neutral/un-Glittered card state cleanly tracked per `CardDraftItem` (or strip `Glitter`'s `Glam` ONLY inside `RewardAwardExecutor.ApplyCards` for non-`Glitter` winners, AND apply `Glam` for `Glitter` winners, PLUS in `SharedCardDraftOverlay` show a visual preview copy: with `Glam` if local player owns `Glitter` and `Glam.CanEnchant(card)`, WITHOUT `Glam` if local player does NOT own `Glitter` and the `Glam` came from `Glitter`!).
+      - THINK HOW CLEAN THAT IS!! If you only adjust the visual preview in `SharedCardDraftOverlay` and apply/strip `Glam` inside `RewardAwardExecutor.ApplyCards` right at commit time:
+        1. If the draft cancels/falls back to personal rewards, ZERO cards were mutated — 100% vanilla fallback!
+        2. Pool fingerprinting stays 100% deterministic across all peers!
+        3. Non-`Glitter` players see clean non-`Glam` cards in the overlay AND receive non-`Glam` cards on commit!
+        4. `Glitter` owners see `Glam` preview on all enchantable cards in the overlay (their own AND teammates'!) AND receive `Glam` enchanted cards on commit (via `CardCmd.Enchant<Glam>(card, 1m)` if `Glam.CanEnchant(card)` and `card.Enchantment is null`)!
+        5. Verify whether `CardModel` allows removing an enchantment cleanly (`ClearEnchantmentInternal()` or `RunState.LoadCard` from unenchanted `SerializableCard` while keeping upgrade/props!) and verify Save/Reload + next combat draw pile with a headless test!
+
+#### Bonus Polish
+- Check `.decompiled/ModManifest.cs` for the `v0.114.0` dependency manifest schema (to silence `[ERROR] Detected old-style dependencies without min version specified!` in `godot.log` if compatible with `0.113.0`; otherwise keep compatible and note in `docs/dev_notes.md`).
+- Bump `SharedRewardRps.json` version to `"1.0.2"`.
+
+### Verification Requirements
+- Build `Debug` (`0.114.0`), `Release` (`0.114.0`), AND `Compat` (`0.113.0` RitsuLib) — all **0 warnings, 0 errors**.
+- Expand and run `.decompiled/m3check/run.cmd` headless tests to cover:
+  1. Vote switching (player changes vote between items / Skip / alternative before last player votes, and round resolves with the latest choices).
+  2. `Glitter` fair behavior: `Glitter` owner winning a teammate's card gets `Glam`, non-`Glitter` player winning a `Glitter` owner's card does NOT get `Glam`, AND both survive vanilla Save/Reload into the next combat draw pile!
+  3. Non-blocking `OfferRoomEndRewards` return + clean disposal without `ObjectDisposedException`.
+- Update `docs/dev_notes.md` with M6 findings. Do NOT deploy or package (coordinator will review, deploy, and run `scripts/package.py`).

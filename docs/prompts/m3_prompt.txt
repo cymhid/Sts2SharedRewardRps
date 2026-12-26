@@ -1,0 +1,39 @@
+You are executing **Milestone M3** for the Slay the Spire 2 multiplayer mod `SharedRewardRps` (`D:\Administrator\Desktop\Sts2SharedRewardRps`).
+
+First, read `AGENTS.md`, `docs/implementation_plan.md`, `docs/dev_notes.md`, and the M2 implementation under `src/`.
+Use `.decompiled/` (`CardReward.cs`, `CardPileCmd.cs`, `NCardRewardSelectionScreen.cs`, etc.) directly before decompiling anything new.
+
+### Tools Available
+- `.NET 9.0 SDK`: `C:\Program Files\dotnet\dotnet.exe`
+- `ilspycmd 9.1.0.7988`: `C:\Users\Administrator\.dotnet\tools\ilspycmd.exe`
+
+### M3 Objectives (Shared Post-Combat Card Draft + Cross-Class Filter + Card Alternatives + Card RPS Animation)
+1. **Verify Vanilla Card Awarding, Cross-Class Safety, & Alternatives**
+   - Inspect `.decompiled/CardReward.cs`, `.decompiled/CardPileCmd.cs`, `.decompiled/NCardRewardSelectionScreen.cs`, and decompile `CardRewardAlternative` / `NGridCardHolder` / `NCard` if needed.
+   - Verify exact checksum-safe path to award a card from another player's `CardReward` to a winning player (check card ownership `CardModel.Owner`, mutability/cloning, upgrades/enchantments, `CardPileCmd.Add`, `AfterRewardTaken`, and run history recording so cross-class cards work cleanly in combat and Save/Reload!).
+   - Verify how `CardRewardAlternative` (e.g., Singing Bowl max HP, bonus gold alternatives, skip) works and how to let a player choose their own personal alternative in the shared card draft (counting as skipping the card pick and executing that alternative cleanly in the synchronized commit action).
+
+2. **Extend Unified Combat Flow, Sidecar Protocol & Award Executor (`src/Net/` + `src/Patches/`)**
+   - Extend `RewardsInterceptPatches` so a combat room runs shared drafts cleanly in order:
+     1. Shared Relic Draft (when `EnableSharedRelics` && common relic slots exist)
+     2. Shared Card Draft (when `EnableSharedCards` && common card reward slots exist)
+     3. Remaining personal rewards via normal `RewardsSet.Offer()` (Gold, Potions, extra personal relics like Black Star, extra personal card rewards).
+   - Fix the solo guard in `RewardsInterceptPatches.Prefix` so `SoloDebugAiPlayers > 0` activates whenever `Enabled && (EnableSharedRelics || EnableSharedCards)` (not only `EnableSharedRelics`).
+   - Slot splitting for `CardReward`: compute common `CardReward` slot count across living players (same clean `min` pattern as relics so extra personal card rewards stay personal). Within each common card slot, merge all living players' cards into one deterministic ordered pool recording `OwnerSeat` + `CardModel` (with its upgrades/enchantments intact).
+   - Support `AllowCrossClassCards`:
+     - `true` (default): any player can vote on any card in the merged pool.
+     - `false`: players may only vote on cards from their own original reward / character card pool or colorless/neutral cards; ineligible cards are visually dimmed & disabled, and `AutoAssign` consolation draws strictly from remaining unclaimed eligible cards!
+   - Support both `LoserBehavior.RePick` and `LoserBehavior.AutoAssign` (in `AutoAssign`, since card pools have more cards than players, deterministically draw a consolation card from remaining unclaimed eligible cards via `ModRunRng("shared_rps")`).
+   - Support `SoloDebugAiPlayers` (1~3 simulated AI teammates): generate real cards from other characters' card pools for simulated seats so solo testing exercises cross-class cards + RPS contests + consolation!
+   - Extend `SidecarMessages` / `RewardAwardExecutor` (using `RitsuLibManagedNetActions` `NonCombat` action just like M2) so multiplayer card awards + personal `CardRewardAlternative` executions + skipped card history run deterministically across all peers with zero checksum divergence.
+
+3. **Implement Shared Card Draft Overlay (`src/UI/SharedCardDraftOverlay.cs`)**
+   - Adaptive responsive grid layout (e.g., up to 5–6 cards per row with vertical scrolling when 4 players produce 12–16 cards).
+   - Reuse native STS2 card UI nodes (`NCard` / `NGridCardHolder` or native card visual + hover tips) so cards look 100% authentic with full description & keyword tooltips.
+   - Display original owner badge/character label on each card, live teammate vote badges, countdown timer (when `PickTimeoutSeconds > 0`), Skip button, and the local player's personal `CardRewardAlternative` buttons (if any).
+   - On contested cards, play the exact vanilla hand RPS showdown over the target card via `RpsAnimationAdapter.Play(cardControl, handLayer, fight, token)`.
+
+4. **Verify & Document**
+   - Build against `v0.114.0` (`C:\Program Files\dotnet\dotnet.exe build SharedRewardRps.csproj`) with **0 errors, 0 warnings** and also verify `0.113.0` RitsuLib reference build.
+   - Run headless verification covering card pool merging, cross-class eligibility filtering, `RePick` & `AutoAssign` card consolation, `CardRewardAlternative` commit encoding/decoding, AI cross-class simulation, and timeout/disconnect handling.
+   - Update `docs/dev_notes.md` with M3 verified notes. Do NOT deploy to the game folder yet.

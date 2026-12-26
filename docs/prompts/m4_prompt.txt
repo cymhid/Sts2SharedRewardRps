@@ -1,0 +1,39 @@
+You are executing **Milestone M4 (Final Hardening, Edge-Case Audit, >4-Player Support, UX Polish & v1.0.0 Release Readiness)** for `SharedRewardRps` (`D:\Administrator\Desktop\Sts2SharedRewardRps`).
+
+First, read `AGENTS.md`, `docs/implementation_plan.md`, `docs/dev_notes.md`, and review all source files under `src/`.
+
+### Tools Available
+- `.NET 9.0 SDK`: `C:\Program Files\dotnet\dotnet.exe`
+- `ilspycmd 9.1.0.7988`: `C:\Users\Administrator\.dotnet\tools\ilspycmd.exe`
+
+### M4 Objectives
+1. **>4-Player Lobby Compatibility (`RemoveMultiplayerPlayerLimit` Support)**
+   - The user has `RemoveMultiplayerPlayerLimit` subscribed on Steam Workshop. Currently `RewardsInterceptPatches.Prefix` skips runs when `run.Players.Count > 4`.
+   - Inspect `.decompiled/NHandImage.cs` (and `SidecarMessages.cs`, `SharedDraftSession.cs`, `RewardDraftFlow.cs`, `SharedRelicDraftOverlay.cs`, `SharedCardDraftOverlay.cs`, `RpsAnimationAdapter.cs`) to safely support `run.Players.Count >= 1` (including 5–8+ players):
+     - Map `NHandImage.Create(player, slotIndex)` visual slot index safely (e.g., verify how `NHandImage` uses `slotIndex` and clamp/modulo safely if `NHandImage` assumes `0..3`!).
+     - Ensure overlay grids (`SharedRelicDraftOverlay` & `SharedCardDraftOverlay`), Sidecar binary codecs, and `SharedDraftSession` handle >4 seats cleanly without buffer/bounds failures.
+
+2. **Full Edge-Case & Concurrency Audit**
+   Audit all code under `src/` and fix any subtle issues:
+   - What if teammates died in combat so only 1 living player remains in a multiplayer run? (Should cleanly bypass shared draft without hanging or sending broken messages.)
+   - What if `AllowCrossClassCards == false` and a player has 0 remaining eligible cards in `RePick` or `AutoAssign`? (Must cleanly auto-skip / not softlock.)
+   - What if all players skip, or all players choose a personal `CardRewardAlternative`, or one player disconnects mid-animation / mid-voting, or room exits abruptly?
+   - What if `SoloDebugAiPlayers > 0` in multiplayer? (Must remain strictly solo-only, never affect real multiplayer.)
+   - Ensure every Sidecar callback touching Godot nodes is safely marshaled to the main thread (`CallDeferred`) and checks `GodotObject.IsInstanceValid(...)` / cancellation tokens.
+   - Ensure zero lingering overlays, hover tips, or `NHandImage` nodes on room exit / run end / main menu return.
+
+3. **UX Polish & v1.0.0 Release Metadata**
+   - Polish `SharedRelicDraftOverlay.cs` and `SharedCardDraftOverlay.cs` status messages (clear bilingual Chinese/English text for round status, waiting for teammates, RPS showdown trigger, winner / consolation / skip feedback, and countdown timer).
+   - Update `SharedRewardRps.json` to `"version": "1.0.0"` with clean description (`min_game_version: "0.113.0"`, `dependencies: ["STS2-RitsuLib"]`).
+   - Add a concise, practical `README.md` in the repository root documenting:
+     - Features & rules (shared relics + shared cards + vanilla RPS hand animations + extra personal slots like Black Star kept personal + cross-class toggle + RePick/AutoAssign modes).
+     - Requirements (`Slay the Spire 2` `public-beta` `v0.114.0` primary / `v0.113.x` defensive compat; `STS2-RitsuLib v0.6.16+`).
+     - Build & deploy instructions (`scripts/deploy.ps1`).
+     - Solo testing guide (`SoloDebugAiPlayers` in RitsuLib Mod Settings).
+     - Known boundaries / multiplayer verification notes.
+
+4. **Final Verification**
+   - Build both `Debug` and `Release` configurations against `v0.114.0` with **0 warnings, 0 errors**.
+   - Verify `v0.113.0` RitsuLib reference build also passes with **0 warnings, 0 errors**.
+   - Expand and run the headless verification suite (`.decompiled/m3check/` or equivalent) to also verify >4 players (e.g., 6-player draft + RPS fight + consolation), 1 living player in multiplayer bypass, 0 eligible cards auto-skip, and all-skip / all-alternative commits.
+   - Update `docs/dev_notes.md` with M4 audit & verification summary. Do NOT deploy to the game folder yet (coordinator will run `scripts/deploy.ps1` after final review).

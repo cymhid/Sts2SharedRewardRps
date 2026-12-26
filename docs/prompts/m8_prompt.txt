@@ -1,0 +1,38 @@
+You are executing **Milestone M8 (`v1.0.4` — Snappy Post-Pick Settlement & `v0.115.0` Compatibility Verification)** for `SharedRewardRps` (`D:\Administrator\Desktop\Sts2SharedRewardRps`).
+
+First, read `AGENTS.md`, `docs/dev_notes.md`, `src/Patches/RewardDraftFlow.cs`, and `src/UI/SharedDraftOverlay.cs`.
+
+### Context
+1. Slay the Spire 2 `public-beta` updated to **`v0.115.0`** (`2026-12-10`), and `STS2-RitsuLib` updated to **`v0.6.19`** (`compat/0.114.0`). Current code builds cleanly with 0 warnings/errors and passes `.decompiled/m3check/run.cmd` against `v0.115.0`.
+2. Players reported: **"所有人选完卡片后，会卡一下再结算"** (after everyone finishes picking cards, there is a noticeable pause/stutter before it settles).
+3. Real `godot.log` from Dec 9 also captured:
+   `[WARN] [com.ritsukage.sts2-RitsuLib] [SharedRewardRps] SharedCardDraft showdown playback fallback: the draft stayed covered for 8 seconds, so the claimed board was applied without further playback.`
+
+### M8 Objectives
+
+#### 1. Eliminate All Unnecessary Post-Pick Delays & Stalls
+- **A. Event-Driven Wakeup in `RewardDraftFlow.cs` (Remove 100ms Polling Lag)**:
+  - Currently `RunPool`, `AwaitReady`, `AwaitRoundAcks`, `RunClient`, and `WaitForPendingPlayback` sleep in `await Task.Delay(PollInterval, _token)` (`100ms`), adding 200–400ms of dead latency between the last click, `RoundResolved`, `RoundAck`, and `DraftCommit`.
+  - Add a clean reusable wakeup signal helper (e.g., `TaskCompletionSource` / `WaitSignal(TimeSpan maxWait, CancellationToken token)` signaled whenever `AcceptVote`, `Receive` enqueues a client packet or records `Ready` / `RoundAck`, `OnPeerDisconnected`, or `ApplyCommit` completes) so host & client react in **< 1ms** instead of waiting for the next 100ms poll tick, while keeping periodic fallback ticks for timeouts/timers/pings!
+- **B. Parallel Uncontested Claims & Snappy Final Board Hold (`SharedDraftOverlay.cs`)**:
+  - Currently `ShowResult` loops through EVERY award sequentially (`foreach (var award in result.Awards)`), running `ScrollTo` + `await ShowClaim(...)` (`0.24s` each) one-by-one — for 3–4 players with no fights, that wastes ~`0.75–1.0s` sequentially before even starting the final hold!
+  - Fix:
+    - Group `result.Awards`:
+      - Run **contested fights (`FoughtOver`)** sequentially (with `ScrollTo` + `PlayFight` + immediate `ShowClaim` on that contested tile).
+      - Run **all uncontested / consolation claims (`OnlyOnePlayerVoted`, `ConsolationPrize`)** **IN PARALLEL** (`Task.WhenAll(...)`, `0.20–0.22s` total, NO redundant `ScrollTo` per uncontested tile unless needed), so all non-contested cards/relics dim and pop their winner avatars together crisply!
+    - Shorten the final board hold (`if (result.IsFinal)`):
+      - Keep `_inputBlocker.Show()` during the final hold so the transition feels intentional rather than frozen/unresponsive!
+      - Reduce final hold duration from `1.2s` to **`0.55s`** when there were no fights (or **`0.75s`** when there was at least one fight in that final round) — plenty of time to see the dimmed items + winner portraits, zero sluggish "stuck" feel!
+      - If the draft is already covered (`!CanShowPlayback`) when entering the final static hold (no fight remaining), do **NOT** wait 8 seconds in `WhileVisible` — immediately apply `DimUnclaimed()` / final visuals and return so `RoundAck` is sent immediately without stalling the whole lobby!
+      - Also tighten `CoverTimeout` for actual interrupted fights from `8s` down to **`3.5s`** so one teammate peeking at Map/Deck can never stall the team for 8 seconds.
+- **C. Audit Main-Thread Settlement Smoothness (`RewardAwardExecutor.cs` / `SharedDraftOverlay.cs`)**:
+  - Check whether anything during final card commit (`ApplyCards` / `CloseOverlay` / `ClearPool` / `CardModel.ToSerializable` / `NHoverTipSet.Remove`) does redundant work that could cause a noticeable frame hitch right at settlement, and streamline any unnecessary work while keeping 100% checksum & history fidelity.
+
+#### 2. Double-Check `v0.115.0` Compatibility
+- Verify `Sts2ApiCompat.cs` and all reflection/Godot-property bindings (`CardReward._cards`, `NTreasureRoomRelicHolder.PropertyName.Relic`, `NHandImage.PropertyName._desiredPosition`, `RunManager.OnIsChangingRoomsModified`, `Glitter`, `CardPileCmd.Add`, `CardModel.GiveToAnotherPlayer`, `CardModel.ClearEnchantmentInternal`, `RitsuLib v0.6.19`) against `v0.115.0`.
+- Bump `SharedRewardRps.json` version to **`"1.0.4"`** (keep `SidecarProtocol.Version = 4` since wire format is unchanged).
+
+#### 3. Verify & Document
+- Build `Debug` (`0.114.0`), `Release` (`0.114.0`), AND `Compat` (`0.113.0` RitsuLib) — all **0 warnings, 0 errors**.
+- Run `.decompiled/m3check/run.cmd` (add a quick regression check confirming instant event-driven wakeup / no 100ms poll stalls and clean commit!).
+- Update `docs/dev_notes.md` with M8 (`v0.115.0` audit + settlement latency fixes). Do NOT deploy or package (coordinator will handle deploy & packaging).

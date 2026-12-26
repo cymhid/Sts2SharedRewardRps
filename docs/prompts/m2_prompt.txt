@@ -1,0 +1,47 @@
+You are executing **Milestone M2** for the Slay the Spire 2 multiplayer mod `SharedRewardRps` (`D:\Administrator\Desktop\Sts2SharedRewardRps`).
+
+First, read `AGENTS.md`, `docs/implementation_plan.md`, `docs/dev_notes.md`, and the existing M1 files under `src/`.
+Note: Key STS2 and RitsuLib classes are ALREADY decompiled in `.decompiled/` — read them directly instead of re-decompiling unless a specific class is missing.
+
+### Tools Available
+- `.NET 9.0 SDK`: `C:\Program Files\dotnet\dotnet.exe`
+- `ilspycmd 9.1.0.7988`: `C:\Users\Administrator\.dotnet\tools\ilspycmd.exe`
+
+### M2 Objectives (Core Shared Draft State Machine + Sidecar Protocol + Shared Relic RPS End-to-End)
+1. **Verify Checksum-Safe Awarding & Sidecar Message APIs**
+   - Inspect `.decompiled/RelicReward.cs`, `.decompiled/RelicCmd.cs`, `.decompiled/NRewardsScreen.cs`, `.decompiled/NRewardButton.cs`, `.decompiled/NTreasureRoomRelicCollection.cs`, `.decompiled/NHandImage.cs`, and `.decompiled/Runtime/` (Sidecar codec/send/dispatch & `ManagedActions` & `RewardsSetSynchronizer` if needed via `ilspycmd`).
+   - Confirm exact mechanism to award relics won in a shared pool without causing `StateDivergenceMessage` or hanging `RewardsSetSynchronizer` / `NRewardsScreen`.
+
+2. **Implement Sidecar Protocol & Host Config Sync (`src/Net/`)**
+   - `src/Net/SidecarProtocol.cs` & `src/Net/SidecarMessages.cs`:
+     - Wire up the existing `rewards` v1 Sidecar endpoint in `ModEntry.cs` with binary codecs and handlers for:
+       - Host-to-client `ConfigSync` (broadcasting `RuntimeConfigSnapshot` so all peers strictly obey host settings).
+       - `Vote` (player selects item index or skips for a given session/round).
+       - `TimeoutSkip` / disconnect handling (auto-skip disconnected or timed-out peers so the lobby never softlocks).
+     - **CRITICAL**: Marshal all callbacks that touch Godot nodes/UI onto the Godot main thread (`Callable.From(...).CallDeferred()`).
+   - `src/Net/SharedDraftSession.cs`:
+     - Reusable generic/unified multi-round shared draft state machine for BOTH relics (M2) and cards (M3):
+       - Supports deterministic RPS fight resolution using `RitsuLibFramework.GetModRunRng(runState, ModEntry.ModId, "shared_rps")` + vanilla `RelicPickingResult` / `RelicPickingFight` rules (ties re-roll, 2 distinct moves eliminate losers until 1 winner remains).
+       - Supports BOTH `LoserBehavior.RePick` (winner takes item & item removed from pool; losers proceed to next round to pick from remaining items or skip) AND `LoserBehavior.AutoAssign` (vanilla treasure room style: winner takes contested item, losers deterministically assigned remaining items as `ConsolationPrize`).
+       - Supports `PickTimeoutSeconds` (0 = unlimited; >0 auto-skips unvoted players on timeout).
+       - Supports `SoloDebugAiPlayers` (1~3 simulated AI teammates in solo play so the user can immediately test shared pools & RPS fights solo!).
+       - Clean cancellation/disposal on `RoomExitedEvent`, `RunEndedEvent`, `MainMenuReadyEvent`.
+
+3. **Implement Vanilla-Style RPS Hand Animation Adapter (`src/UI/RpsAnimationAdapter.cs`)**
+   - Reuse vanilla `NHandImage.Create(player, slotIndex)`, `SetIsInFight`, `SetPointingPosition`, `DoFightMove`, `DoLoseShake`, `AnimateIn`, `AnimateAway` (mirroring `NHandImageCollection.DoFight` pacing with `1.5f / (round + 1.5f)`).
+   - Design it so it can target ANY Godot `Control` (both shared relic holders in M2 AND shared card holders in M3!).
+   - Handle solo debug AI hands gracefully (using existing player / dummy character slot visuals safely without null-ref crashes).
+
+4. **Implement Shared Relic Rewards End-to-End (`src/Patches/` + `src/UI/SharedRelicDraftOverlay.cs`)**
+   - Intercept `CombatRoom.OfferRoomEndRewards` (via `Sts2ApiCompat.cs` defensive patch, keeping `public-beta` `v0.114.0` P0 and `v0.113.x` safe).
+   - **Scope lock**:
+     - Only trigger for Combat/Elite/Boss room-end `RelicReward`s when `Enabled && EnableSharedRelics` AND (`livingPlayers.Count > 1 || SoloDebugAiPlayers > 0`).
+     - Do NOT touch vanilla Treasure Rooms or Ancient events.
+     - **Common vs Extra slot split**: Compute `k_shared = min(relicCount_i)` across living players. First `k_shared` relic rewards from each living player become `k_shared` shared relic pools; any extra personal relic rewards beyond `k_shared` (e.g., Black Star) remain untouched in that player's personal `RewardsSet`!
+     - Keep Gold, Potions, and personal extra relics completely untouched in `NRewardsScreen`.
+   - Present a clean, native-styled shared relic entry/overlay (`SharedRelicDraftOverlay.cs`) showing all relics in the pool (with hover tooltips / relic icons / original owner label / live teammate vote indicators + Skip button), play the vanilla `RpsAnimationAdapter` hand showdown on contested relics, and execute checksum-safe relic awarding.
+
+5. **Verify & Document**
+   - Run `C:\Program Files\dotnet\dotnet.exe build SharedRewardRps.csproj` and ensure **0 errors, 0 warnings**.
+   - Update `docs/dev_notes.md` with M2 implementation notes and any edge cases discovered.
+   - Do NOT deploy to the game folder yet (coordinator will review first).

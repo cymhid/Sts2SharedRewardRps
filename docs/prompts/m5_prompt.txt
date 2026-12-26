@@ -1,0 +1,53 @@
+You are executing **Milestone M5 (Vanilla Treasure-Room UI & "开抢！！！" Showdown Overhaul)** for `SharedRewardRps` (`D:\Administrator\Desktop\Sts2SharedRewardRps`).
+
+First, read `AGENTS.md`, `docs/dev_notes.md`, `.decompiled/NTreasureRoomRelicCollection.cs`, `.decompiled/NTreasureRoomRelicHolder.cs`, `.decompiled/NHandImageCollection.cs`, `.decompiled/NHandImage.cs`, `.decompiled/NCardRewardSelectionScreen.cs`, and the current UI files under `src/UI/`.
+
+### User Real-World Playtest Feedback (CRITICAL — Fix All Items!)
+The user playtested v1.0.0 in real 2-player multiplayer (`v0.114.0`) and reported 3 concrete issues/requirements:
+1. **Bug: First relic/card auto-zooms and pops up its detailed tooltip immediately upon entering the screen.**
+   - **Root cause verified**: `SharedRelicDraftOverlay.cs` and `SharedCardDraftOverlay.cs` call Godot's raw `GrabFocus()` unconditionally instead of STS2's controller-aware `TryGrabFocus()` (which only focuses when `NControllerManager.Instance.IsUsingController` is true). For mouse users, this forced focus onto item #0, triggering hover zoom + `NHoverTipSet` (which even covered relic #2 sitting right next to relic #1!).
+   - **Fix**: Never call raw `GrabFocus()` on mouse! Use vanilla `TryGrabFocus()` (or guard with `NControllerManager.Instance.IsUsingController`). Also fix relic spacing/layout so hover tips never obscure adjacent items.
+
+2. **Requirement: Make BOTH Shared Relics AND Shared Cards look and feel just like the vanilla Treasure Room shared relic picking screen!**
+   - Inspect vanilla scenes/classes via `ilspycmd` (decompile `NTreasureRoom`, `NCommonBanner`, `NMultiplayerVoteContainer`, `NCardRewardSelectionScreen`, `NBackButton`, `NCardRewardAlternativeButton`, `SceneHelper`, etc. into `.decompiled/` as needed) to reuse the REAL vanilla Godot scenes and visual components from `SlayTheSpire2.pck`!
+   - **Remove the ugly boxed `PanelContainer`!** Use a clean, open full-screen overlay over the translucent dark backstop (`UseSharedBackstop => true`), matching vanilla `NTreasureRoomRelicCollection` / `NCardRewardSelectionScreen`.
+   - **Top Vanilla Parchment Ribbon Banner (`NCommonBanner`)**:
+     - Reuse the actual vanilla `NCommonBanner` scene at the top center!
+     - Use native localized banner text (e.g., for relics: verify vanilla `NTreasureRoom` banner `LocString`, which displays `"选择你想要的遗物！"` in Chinese; for cards: localized `"选择你想要的卡牌！"` / `"Choose a card!"` matching current game language via `LocManager`, plus a clean subtle sub-label below the banner ONLY when round > 1 or timeout countdown is active).
+   - **Avatar-Based Vote Confirmation (`NMultiplayerVoteContainer`)**:
+     - Instead of text labels like `"1 人选择 / 1 vote"`, display each confirmed voter's **native circular character avatar icon** right beside/on the relic or card using vanilla `NMultiplayerVoteContainer` (or instantiating its exact scene/portrait icon style), just like the vanilla treasure room!
+     - Make sure `NMultiplayerVoteContainer` / avatar badges work cleanly for BOTH real multiplayer players AND solo debug AI seats (no null crashes and clear icons).
+   - **Shared Relics (`SharedRelicDraftOverlay`)**:
+     - Reuse the real vanilla **`NTreasureRoomRelicHolder`** scene (or replicate its exact visual hierarchy: `NRelic` at 2x scale, `NCardUncommonGlow` / `NRelicRareGlow` rarity aura VFX, smooth hover zoom `2.0 -> 2.1`, native `NHoverTipSet.CreateAndShow(...)?.SetAlignmentForRelic(...)`, and **`NMultiplayerVoteContainer`** for voter avatars!) WITHOUT binding `NTreasureRoomRelicHolder` to `TreasureRoomRelicSynchronizer` (check how `NTreasureRoomRelicHolder` queries `PlayerVotedForRelic` — if `NTreasureRoomRelicHolder.Initialize` binds directly to `TreasureRoomRelicSynchronizer`, either initialize `VoteContainer` with our own `Func<Player, bool>` predicate or instantiate a clean custom holder cloning the exact scene/visuals so we NEVER interfere with vanilla `TreasureRoomRelicSynchronizer`!).
+     - Lay out relics cleanly centered on screen with generous spacing (just like vanilla treasure room for 2–4 relics; wrap cleanly with scrolling only if >6 relics for large `RemoveMultiplayerPlayerLimit` lobbies).
+     - Keep a clean vanilla-styled Skip button at the bottom (matching vanilla reward/card selection button style, not an ugly default Godot gray button).
+   - **Shared Cards (`SharedCardDraftOverlay`)**:
+     - Same open full-screen layout with top `NCommonBanner` (no gray popup box!).
+     - Display native `NCard` / `NGridCardHolder` cards centered in clean rows (up to 5 per row, scrollable cleanly if >10 cards), with native hover zoom & hover tips ONLY on mouse hover (or controller focus).
+     - Display voter **character avatars** (`NMultiplayerVoteContainer` or matching circular portrait icons) directly at the corner/beside each card when players confirm it!
+     - Keep subtle, unobtrusive original-owner indicator (small character icon or clean subtle tag), dimmed appearance when `AllowCrossClassCards == false` for ineligible cards, and clean vanilla-styled Skip + personal `CardRewardAlternative` buttons at the bottom.
+   - **Live Multiplayer Pointing Hands (`NHandImageCollection` / `NHandImage`)**:
+     - Just like vanilla treasure room, show live pointing hands (`NHandImage`) following each player's cursor in real time during voting (hooking `RunManager.Instance.InputSynchronizer` + `NRun.Instance.ScreenStateTracker.SetIsInSharedRelicPickingScreen(true)` during active voting), while hiding the system cursor only while hands are active!
+     - **CRITICAL SAFETY**: Always restore `SetIsInSharedRelicPickingScreen(false)` and `NGame.Instance.CursorManager.SetCursorShown(true)` in EVERY exit/cleanup path (`_ExitTree`, `AfterOverlayHidden`, `AfterOverlayClosed`, `Dispose`, cancellation) so the mouse cursor can NEVER get stuck invisible!
+     - Handle `>4` players safely (`seat % 4`) and solo debug AI seats cleanly without crashing `PeerInputSynchronizer`.
+
+3. **Requirement: Replicate the EXACT Vanilla "开抢！！！" Showdown & Grab Effect for BOTH Relics AND Cards!**
+   - Mirror `NTreasureRoomRelicCollection.AnimateRelicAwards` (`.decompiled/NTreasureRoomRelicCollection.cs:391-462`) faithfully:
+     - When a round resolves: fade out vote avatars (`AnimateAwayVotes`), freeze hands (`SetFrozenForRelicAwards(true)`), call `SetSkipped()` on hands of players who skipped.
+     - For **contested items (`FoughtOver`)**:
+       1. Show & fade in a full-screen dark **`_fightBackstop`** (`alpha 0 -> 1` in `0.25s`, matching vanilla `NTreasureRoomRelicCollection` scene's backstop & `%FightLabel`!).
+       2. Display the exact vanilla localized **"开抢！！！"** text (`new LocString("gameplay_ui", "TREASURE_FIGHT_TEXT").GetFormattedText()`) in large dramatic vanilla `MegaLabel` styling centered near the top above the dark backstop!
+       3. Elevate the contested relic holder OR card holder above `_fightBackstop` and **smoothly tween it to screen center** (`0.25s`, `Back/In`), keeping its spotlight glow bright while the rest of the screen is darkened!
+       4. Call `SetIsInFight(true)` on the contesting players' hands (z-indexed above `_fightBackstop`, modulated white, pointing at the centered item).
+       5. Pause ~`0.85–1.0s` dramatically under **"开抢！！！"**, then run the exact vanilla multi-round RPS hand animation (`DoFightMove` with `1.5f / (round + 1.5f)` pacing, `DoLoseShake` on losers, and winner's hand grabs the contested item!).
+       6. Fade `_fightBackstop` back out (`0.25s`) and restore/hide the fight label cleanly.
+     - For **uncontested (`OnlyOnePlayerVoted`) / `ConsolationPrize`**:
+       - Animate the winning player's hand grabbing the relic/card smoothly (like vanilla `hand.GrabRelic(...)` or matching smooth grab tween for cards), and gently fade out skipped items.
+     - For `RePick` next round: hide claimed items, unfreeze remaining active players' hands, refresh vote avatars, and resume live cursor pointing!
+     - Make sure `RpsAnimationAdapter` / hand collection cleanly coordinates live pointing hands and showdown hands (so there are NEVER duplicate hands on screen at the same time!).
+
+4. **Verify & Document**
+   - Build `Debug` (`0.114.0`), `Release` (`0.114.0`), AND `Compat` (`0.113.0` RitsuLib) — all **0 warnings, 0 errors**.
+   - Re-run headless verification harness (`.decompiled/m3check/run.cmd`) to verify all core logic & protocol tests still pass.
+   - Update `docs/dev_notes.md` with M5 verified scene paths (`NCommonBanner`, `NTreasureRoomRelicCollection`/`Holder`, `NMultiplayerVoteContainer`, etc.) and cursor/hand cleanup guarantees.
+   - Do NOT deploy to the game folder (coordinator will review & deploy).

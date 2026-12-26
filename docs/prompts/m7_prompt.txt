@@ -1,0 +1,64 @@
+You are executing **Milestone M7 (`v1.0.3` — Reliable RPS Showdown Playback & Dimmed-in-Place Claimed Visuals)** for `SharedRewardRps` (`D:\Administrator\Desktop\Sts2SharedRewardRps`).
+
+First, read `AGENTS.md`, `docs/dev_notes.md`, `src/UI/SharedDraftOverlay.cs`, `src/UI/SharedRelicDraftOverlay.cs`, `src/UI/SharedCardDraftOverlay.cs`, `src/UI/DraftHands.cs`, `src/UI/DraftVoteBadges.cs`, `src/UI/RpsAnimationAdapter.cs`, `src/Patches/RewardDraftFlow.cs`, and `.decompiled/NHandImage.cs`.
+
+### Tools Available
+- `.NET 9.0 SDK`: `C:\Program Files\dotnet\dotnet.exe`
+- `ilspycmd 9.1.0.7988`: `C:\Users\Administrator\.dotnet\tools\ilspycmd.exe`
+
+### User Feedback to Address Completely
+1. **Bug: Sometimes the RPS showdown animation is lost/invisible so players cannot see the RPS fight or its result.**
+2. **UX Change: When a card or relic is claimed/won (either uncontested, after RPS showdown, or via consolation), do NOT grab/remove/hide it off screen — instead keep it in place, dimmed overall, with the winning player's avatar icon displayed beside it!**
+
+---
+
+### M7 Detailed Engineering Requirements
+
+#### 1. Fix All Causes of Lost/Skipped RPS Animations
+Audit and fix every path where an RPS showdown animation can be skipped, cut off early, or rendered off-screen:
+- **A. Client `ApplyCommit` vs `RoundResolved` Race (`RewardDraftFlow.cs`)**:
+  - Currently `ApplyCommit` immediately calls `CloseOverlay()` on arrival. If the client has a queued `RoundResolved` packet in `_clientInbox` OR is still playing `ShowResult` / `Animate`, `CloseOverlay()` kills the animation before the player sees the fight or outcome!
+  - Fix: Track in-flight animation (`_animatingTask`) and drain any pending `RoundResolved` packets from `_clientInbox` cleanly before `ApplyCommit` closes the overlay (bounded by a reasonable watchdog timeout so a broken peer can never deadlock the game, while normal clients ALWAYS finish watching the showdown and seeing the final claimed board!).
+  - On the host, ensure `SendToTeam(ToWire(result))` and `AwaitRoundAcks` guarantee every connected peer acknowledges the final round before queuing `DraftCommit`.
+- **B. Covering Screen / Visibility Interruption (`SharedDraftOverlay.cs`)**:
+  - Currently if a player briefly opened Deck/Map/Pause (`!IsVisibleInTree()` or `AfterOverlayHidden()`), `ShowResult` immediately returned or canceled `_animation` without ever showing the fight or result!
+  - Fix:
+    - Do NOT silently bail out of `ShowResult` if the overlay is temporarily covered! Wait briefly until `IsVisibleInTree()` becomes true (or bring the fight cleanly into view once uncovered, bounded so it can't hang forever if the player leaves the room), AND even if interrupted, ALWAYS apply the final claimed visual state (dimmed item + winner avatar!) so the player immediately sees who won every item!
+    - Do NOT permanently cancel `_animation` in `AfterOverlayHidden()` just because a covering screen popped up briefly (only cancel on actual overlay close / `_ExitTree` / flow cancellation!). Keep cursor restoration safe in `AfterOverlayHidden()` while preserving state.
+- **C. `DraftHands` & `NHandImage` On-Screen Guarantee (`DraftHands.cs`, `RpsAnimationAdapter.cs`)**:
+  - Inspect `.decompiled/NHandImage.cs` (`_Process`, `_handAnimateInProgress`, `_state`, `AnimateIn`, `AnimateAway`, `SetFrozenForRelicAwards`, `SetIsInFight`, `DoFightMove`, `DoLoseShake`).
+  - Ensure that when `DraftHands.Freeze()` & `DraftHands.Spotlight()` prepare hands for an RPS showdown:
+    - Every contesting seat's hand is guaranteed to exist in `_hands`, be `Visible = true`, inside the tree, `Modulate = Colors.White`, `ZIndex = FightLayer + 2`, `_state = Frozen`, and actually on-screen (NOT stuck mid-`AnimateAway()` or at `_handAnimateInProgress = 0` off-screen!).
+    - Make sure `hand.Position` / `_desiredPosition` moves visibly into fight pose before `DoFightMove` begins (and `layer.Show()` is guaranteed active throughout the entire showdown!).
+    - Ensure hands cleanly reset between multiple fights in the same round AND between consecutive `RePick` rounds (`_textureRect.Rotation = 0`, texture restored cleanly, no stale `GrabbingRelic` state since we no longer call `GrabRelic`!).
+  - Log a clear warning in `RitsuLibFramework.Logger` if any animation is ever forced to skip/fallback so future issues are immediately diagnosable in `godot.log`.
+
+#### 2. Dimmed-in-Place + Winner Avatar Claimed Presentation (Both Relics & Cards)
+Replace the old "hand grabs item away and hides/deletes tile" behavior with the exact presentation requested by the user:
+- **During Contested Showdown (`FoughtOver`)**:
+  - STILL play the dramatic vanilla **"开抢！！！"** spotlight showdown!
+    1. Remember the item's original cell (`tile.Cell`) and local position (`originalPos`).
+    2. Raise `tile.Actor` above `_fightBackstop` (`Reparent(this)`, `ZIndex = FightLayer + 1`) and tween it to screen center (`0.25s`, `Back/In`), fade in `_fightBackstop` (`0.25s`) with **"开抢！！！"**.
+    3. Pause briefly (~`0.7–0.9s`), then run `RpsAnimationAdapter.Play(...)`: multi-round `DoFightMove` shakes & throws (with vanilla `1.5f / (round + 1.5f)` pacing), `DoLoseShake` on eliminated losers, and on the final round let the winner's winning hand shape remain clearly displayed for ~`0.6–0.8s` (NO `GrabRelic` stealing the item off screen!).
+    4. Fade out `_fightBackstop` (`0.25s`), smoothly tween `tile.Actor` **back into its original slot position in `tile.Cell`** (`0.25s`), reparent it cleanly back to `tile.Cell` (`Position = originalPos`, `ZIndex = 0`), and withdraw the fighting hands!
+- **For Uncontested (`OnlyOnePlayerVoted`) & `ConsolationPrize` Awards**:
+  - Do NOT call `GrabRelic` and do NOT hide/destroy the item!
+  - Smoothly transition the item directly into its **Claimed State** (dimmed + winner avatar appearing beside it, with a brief subtle pop/scale emphasis on the winner's avatar badge so it's immediately eye-catching!).
+- **Claimed State Visuals (Persists Across Rounds & Until Overlay Closes)**:
+  - **Keep the card/relic visible in its original grid slot** (`tile.Cell.Visible = true`, `tile.Actor.Visible = true`) — grid layout NEVER shifts/jumps when items are claimed!
+  - **Overall Dimmed Item**:
+    - Dim `tile.Actor` cleanly (e.g., `Modulate = new Color(0.42f, 0.42f, 0.42f, 0.62f)`), turn off/dim any bright glow (`card.UpdateVisuals` / stop reward screen glow on claimed cards; dim rarity glow on claimed relics), and keep `SetSelectable(false)` so nobody can click/vote on an already-claimed item in later rounds.
+    - Because we never call `GrabRelic` or detach/destroy the card from `NGridCardHolder`, `PrepareAward` detachment is no longer needed mid-draft and claimed cards/relics stay cleanly intact and inspectable on hover!
+  - **Bright Winner Avatar Beside It**:
+    - Display the winning player's native circular character portrait (`DraftVoteBadges` or dedicated claimed winner badge) right beside the dimmed card/relic — **parented to `tile.Cell` (NOT inside dimmed `tile.Actor`) so the winner's avatar stays 100% full brightness (`Colors.White`)** and stands out clearly against the faded card/relic!
+    - Clear the temporary pre-resolution voting badges on unclaimed items for the next round, while **preserving all claimed items' dimmed visuals + winner avatars** across Round 2, Round 3, etc. (`ShowRound` must NOT hide claimed `tile.Cell`s or overwrite their dimmed state / winner avatars!).
+  - **Final Round Hold**:
+    - When the last round of a slot completes, hold the final board (all claimed items dimmed with their winner avatars clearly visible, unclaimed items gently dimmed without avatars) for ~`1.1–1.3s` before closing/advancing so every player gets a clear look at the final results!
+- **Check Scrollbar / Visible Item Count**:
+  - Since claimed items stay visible in place throughout the slot, `ScrollMode` should simply be based on total pool item count (`_tiles.Count > _columns * _visibleRows`) rather than shrinking `open.Items.Length`.
+
+#### 3. Release Metadata & Verification
+- Bump `SharedRewardRps.json` version to `"1.0.3"` (note: keep Sidecar protocol version unchanged at `v4` unless wire format changes; if wire format changes, bump `SidecarProtocol.Version` accordingly and document in `docs/dev_notes.md`).
+- Build `Debug` (`0.114.0`), `Release` (`0.114.0`), AND `Compat` (`0.113.0` RitsuLib) — all **0 warnings, 0 errors**.
+- Run `.decompiled/m3check/run.cmd` headless verification (expand if helpful to verify client `ApplyCommit` waits for pending/in-flight `RoundResolved` playback without dropping it!).
+- Update `docs/dev_notes.md` with M7 verified notes. Do NOT deploy or package (coordinator will review, deploy, and package).

@@ -1,0 +1,33 @@
+You are executing **Milestone M1** for the Slay the Spire 2 multiplayer mod `SharedRewardRps` (`D:\Administrator\Desktop\Sts2SharedRewardRps`).
+
+First, read `AGENTS.md` and `docs/implementation_plan.md` completely.
+
+### Tools Available
+- `.NET 9.0 SDK`: `C:\Program Files\dotnet\dotnet.exe`
+- `ilspycmd 9.1.0.7988`: `C:\Users\Administrator\.dotnet\tools\ilspycmd.exe`
+- STS2 (`public-beta` `v0.114.0`): `D:\Program Files (x86)\Steam\steamapps\common\Slay the Spire 2\data_sts2_windows_x86_64\sts2.dll` (and `sts2.xml`)
+- RitsuLib (`v0.6.16`): `D:\Program Files (x86)\Steam\steamapps\workshop\content\2868840\3747602295`
+
+### M1 Objectives
+1. **Decompile & Verify Real APIs (Zero Guesswork)**
+   Use `ilspycmd` (you may dump selected classes into `.decompiled/` which is gitignored) and XML docs to verify exact method bodies & signatures of:
+   - `MegaCrit.Sts2.Core.Multiplayer.Game.TreasureRoomRelicSynchronizer`
+   - `MegaCrit.Sts2.Core.Entities.TreasureRelicPicking.RelicPickingResult` (and related types in `TreasureRelicPicking`)
+   - `MegaCrit.Sts2.Core.Nodes.Screens.TreasureRoomRelic.NTreasureRoomRelicCollection`, `NHandImageCollection`, `NHandImage`, `NTreasureRoomRelicHolder`
+   - `MegaCrit.Sts2.Core.Commands.RewardsCmd`, `MegaCrit.Sts2.Core.Rewards.RewardsSet`, `MegaCrit.Sts2.Core.Multiplayer.Game.RewardsSetSynchronizer`, `MegaCrit.Sts2.Core.Rewards.CardReward`, `MegaCrit.Sts2.Core.Rewards.RelicReward`
+   - `MegaCrit.Sts2.Core.Nodes.Screens.NRewardsScreen`, `MegaCrit.Sts2.Core.Nodes.Screens.CardSelection.NCardRewardSelectionScreen`
+   - `STS2RitsuLib`: `RitsuLibFramework`, `STS2RitsuLib.Networking.Sidecar` (envelope, opcodes, codecs, handlers, required capabilities, sending, threading), `STS2RitsuLib.Networking.ManagedActions`, `STS2RitsuLib.RunRngs`, `STS2RitsuLib.Settings` (`RegisterModSettings`, `ModSettingsPageBuilder`, `GetDataStore`), `STS2RitsuLib.Patching.Core.ModPatcher`, and lifecycle events.
+
+   Document all verified findings, exact signatures, multiplayer reward generation behavior (whether every peer generates every player's rewards deterministically or only local player's), checksum-safe card/relic awarding paths, and any `v0.114.0` vs `v0.113.x` compatibility notes in `docs/dev_notes.md`.
+
+2. **Create & Build Clean M1 Mod Scaffold**
+   - `SharedRewardRps.csproj` (`net9.0`, imports `RitsuLib.References.props` with `<RitsuLibReferenceTarget>0.114.0</RitsuLibReferenceTarget>`, references `sts2.dll`, `0Harmony.dll`, `GodotSharp.dll` with `Private="False"`).
+   - `SharedRewardRps.json` (`id: "SharedRewardRps"`, `min_game_version: "0.113.0"`, `has_pck: false`, `has_dll: true`, `dependencies: ["STS2-RitsuLib"]`, `affects_gameplay: true`).
+   - `src/ModEntry.cs`: `[ModInitializer]` entry point wiring `ModPatcher`, settings registration, lifecycle cleanup hooks, and Sidecar capability/protocol registration skeleton.
+   - `src/Config/ModSettingsModel.cs`, `src/Config/ModSettingsRegistration.cs`, `src/Config/RuntimeConfigSnapshot.cs`: full working configuration for all 7 settings (`Enabled`, `EnableSharedCards`, `EnableSharedRelics`, `AllowCrossClassCards`, `LoserBehavior` (`RePick`/`AutoAssign`), `PickTimeoutSeconds`, `SoloDebugAiPlayers`), persisted via RitsuLib DataStore and registered in RitsuLib Mod Settings UI (with Chinese/English clear labels).
+   - `src/Compat/Sts2ApiCompat.cs`: thin defensive reflection/binding layer targeting `public-beta` `v0.114.0` primary with safe fallbacks for `v0.113.x`.
+   - `scripts/deploy.ps1`: builds the project and copies `SharedRewardRps.dll` + `SharedRewardRps.json` to `D:\Program Files (x86)\Steam\steamapps\common\Slay the Spire 2\mods\SharedRewardRps\` (create the script, do NOT deploy into the game directory yet).
+
+3. **Verify Build**
+   - Run `C:\Program Files\dotnet\dotnet.exe build` and confirm 0 errors (fix any warnings/errors).
+   - Provide a clear summary of M1 completion, verified architectural findings from `sts2.dll` and `RitsuLib`, and any recommended adjustments for M2.
