@@ -1,0 +1,42 @@
+test stub: MegaCrit.Sts2.Core.Logging.ConsoleLogPrinter.Print
+test stub: MegaCrit.Sts2.Core.Logging.Logger.GetIsRunningFromGodotEditor
+test stub: MegaCrit.Sts2.Core.ControllerInput.MegaInput..cctor
+SentryGodotInitializer: Sentry GDExtension not loaded in this process; skipping. If you see this in a running game (not during project export or IDE script analysis), check Godot's log for extension load failures.
+start
+Models OK
+RPS native/mod matching winners+shown moves 1500, n=4 consolation orders different=0/100
+Vajra eligible A/B/C=True/False/False, seed 0 awards 2->2,0->0,1->1, skipped=
+commit checks: two relics to seat 1 accepted=False, blocked Vajra to seat 1 accepted=False
+Solo: 200 seeds filtered, 101 contested AI rewards entered the deck legally.
+PASS sessions=3000 rounds=7421 fights=9483 n=2..16 modes=2
+PASS change before everyone voted, lock after
+PASS v6 packets, trailing-byte rejection, grid sizing
+PASS all 512 three-loser eligibility matrices vs brute force
+PASS failure before/after grant, later relic and personal cards preserved, replay rejected
+PASS two-way card transfers and personal reroll after sharing
+PASS UI helpers (Steam name, truncation, duplicate-character accent colors, grouped & single-row frame layout)
+reverse FrozenEgg: CARD.INFERNO +0 plain stripped cleanly
+reverse ToxicEgg: CARD.BLAZE +0 plain stripped cleanly
+reverse MoltenEgg: CARD.THUNDERCLAP +0 plain stripped cleanly
+reverse LavaLamp: CARD.THUNDERCLAP +0 plain stripped cleanly
+reverse LavaLamp(B-copy): CARD.THUNDERCLAP +0 plain stripped cleanly
+reverse SilverCrucible: CARD.THUNDERCLAP +0 plain stripped cleanly
+reverse FresnelLens: CARD.TAUNT +0 plain stripped cleanly
+reverse Glitter: CARD.THUNDERCLAP +0 plain stripped cleanly
+reverse SilkenTress: CARD.THUNDERCLAP +0 plain stripped cleanly
+reverse WingCharm: CARD.BLAZE +0 plain stripped cleanly
+reverse WingCharm(B-copy): CARD.BLAZE +0 plain stripped cleanly
+PASS relic edge cases: WingCharm owner-only, natural Act upgrade preserved, cross-relic strip/order
+generated RUN2 FrozenEgg preview=CARD.FEEL_NO_PAIN +1 plain, deck=CARD.FEEL_NO_PAIN +1 plain, fp=bf64e8108b83403b
+generated RUN0 ToxicEgg preview=CARD.FLAME_BARRIER +1 plain, deck=CARD.FLAME_BARRIER +1 plain, fp=b0e8946ecce7a6f8
+generated RUN1 MoltenEgg preview=CARD.PILLAGE +1 plain, deck=CARD.PILLAGE +1 plain, fp=fed643eb36c6dcc7
+generated RUN0 LavaLamp preview=CARD.FLAME_BARRIER +1 plain, deck=CARD.FLAME_BARRIER +1 plain, fp=b0e8946ecce7a6f8
+generated RUN0 SilverCrucible preview=CARD.FLAME_BARRIER +1 plain, deck=CARD.FLAME_BARRIER +1 plain, fp=f55a9fd238702670
+generated RUN0 FresnelLens preview=CARD.FLAME_BARRIER +0 ENCHANTMENT.NIMBLE, deck=CARD.FLAME_BARRIER +0 ENCHANTMENT.NIMBLE, fp=57077535623b6689
+generated RUN0 Glitter preview=CARD.FLAME_BARRIER +0 ENCHANTMENT.GLAM, deck=CARD.FLAME_BARRIER +0 ENCHANTMENT.GLAM, fp=55e6ebcb83efcfc4
+generated RUN0 SilkenTress preview=CARD.FLAME_BARRIER +0 ENCHANTMENT.GLAM, deck=CARD.FLAME_BARRIER +0 ENCHANTMENT.GLAM, fp=74b790afed4cb1dd
+PASS host snapshot recovery, disconnected winner reset, client cancel
+PASS spectator, redraft, stale packets, final ACK, duplicate grant, deadline
+no overlay: client task=WaitingForActivation, sent=CancelRequest { }
+Overlay lost after confirmation: no replacement vote, requested coordinated fallback.
+route lost after config, netConnected=True at 27s: completed=True, hello attempts=18

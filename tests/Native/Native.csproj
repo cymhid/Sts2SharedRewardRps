@@ -1,0 +1,47 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net9.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+    <RepoDir Condition="'$(RepoDir)' == ''">..\..</RepoDir>
+    <RitsuLibReferenceTarget>0.114.0</RitsuLibReferenceTarget>
+
+    <_SteamUninstallGameDir Condition="'$(Sts2GameDir)' == '' and '$(OS)' == 'Windows_NT'">$([MSBuild]::GetRegistryValueFromView('HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\Steam App 2868840', 'InstallLocation', '', RegistryView.Registry64, RegistryView.Registry32))</_SteamUninstallGameDir>
+    <_SteamRootFromReg Condition="'$(OS)' == 'Windows_NT'">$([MSBuild]::GetRegistryValueFromView('HKEY_CURRENT_USER\Software\Valve\Steam', 'SteamPath', '', RegistryView.Default))</_SteamRootFromReg>
+    <_SteamRootFromReg Condition="'$(_SteamRootFromReg)' == '' and '$(OS)' == 'Windows_NT'">$([MSBuild]::GetRegistryValueFromView('HKEY_LOCAL_MACHINE\SOFTWARE\WOW6432Node\Valve\Steam', 'InstallPath', '', RegistryView.Default))</_SteamRootFromReg>
+    <_SteamRootFromReg Condition="'$(_SteamRootFromReg)' != ''">$(_SteamRootFromReg.Replace('/', '\'))</_SteamRootFromReg>
+
+    <Sts2GameDir Condition="'$(Sts2GameDir)' == '' and '$(_SteamUninstallGameDir)' != '' and Exists('$(_SteamUninstallGameDir)\SlayTheSpire2.exe')">$(_SteamUninstallGameDir)</Sts2GameDir>
+    <Sts2GameDir Condition="'$(Sts2GameDir)' == '' and '$(_SteamRootFromReg)' != '' and Exists('$(_SteamRootFromReg)\steamapps\common\Slay the Spire 2\SlayTheSpire2.exe')">$(_SteamRootFromReg)\steamapps\common\Slay the Spire 2</Sts2GameDir>
+    <Sts2GameDir Condition="'$(Sts2GameDir)' == '' and Exists('C:\Program Files (x86)\Steam\steamapps\common\Slay the Spire 2\SlayTheSpire2.exe')">C:\Program Files (x86)\Steam\steamapps\common\Slay the Spire 2</Sts2GameDir>
+    <Sts2GameDir Condition="'$(Sts2GameDir)' == '' and Exists('D:\Program Files (x86)\Steam\steamapps\common\Slay the Spire 2\SlayTheSpire2.exe')">D:\Program Files (x86)\Steam\steamapps\common\Slay the Spire 2</Sts2GameDir>
+    <Sts2GameDir Condition="'$(Sts2GameDir)' == '' and Exists('D:\SteamLibrary\steamapps\common\Slay the Spire 2\SlayTheSpire2.exe')">D:\SteamLibrary\steamapps\common\Slay the Spire 2</Sts2GameDir>
+    <Sts2GameDir Condition="'$(Sts2GameDir)' == '' and Exists('E:\SteamLibrary\steamapps\common\Slay the Spire 2\SlayTheSpire2.exe')">E:\SteamLibrary\steamapps\common\Slay the Spire 2</Sts2GameDir>
+    <Sts2GameDir Condition="'$(Sts2GameDir)' == '' and Exists('F:\SteamLibrary\steamapps\common\Slay the Spire 2\SlayTheSpire2.exe')">F:\SteamLibrary\steamapps\common\Slay the Spire 2</Sts2GameDir>
+    <Sts2GameDir Condition="'$(Sts2GameDir)' == ''">D:\Program Files (x86)\Steam\steamapps\common\Slay the Spire 2</Sts2GameDir>
+
+    <RitsuLibDir Condition="'$(RitsuLibDir)' == '' and Exists('$(Sts2GameDir)\mods\STS2-RitsuLib\RitsuLib.References.props')">$(Sts2GameDir)\mods\STS2-RitsuLib</RitsuLibDir>
+    <RitsuLibDir Condition="'$(RitsuLibDir)' == '' and Exists('$(Sts2GameDir)\..\..\workshop\content\2868840\3747602295\RitsuLib.References.props')">$([System.IO.Path]::GetFullPath('$(Sts2GameDir)\..\..\workshop\content\2868840\3747602295'))</RitsuLibDir>
+    <RitsuLibDir Condition="'$(RitsuLibDir)' == '' and '$(_SteamRootFromReg)' != '' and Exists('$(_SteamRootFromReg)\steamapps\workshop\content\2868840\3747602295\RitsuLib.References.props')">$(_SteamRootFromReg)\steamapps\workshop\content\2868840\3747602295</RitsuLibDir>
+    <RitsuLibDir Condition="'$(RitsuLibDir)' == ''">D:\Program Files (x86)\Steam\steamapps\workshop\content\2868840\3747602295</RitsuLibDir>
+
+    <GameAssemblies>$(Sts2GameDir)\data_sts2_windows_x86_64</GameAssemblies>
+  </PropertyGroup>
+
+  <Import Project="$(RitsuLibDir)\RitsuLib.References.props" />
+
+  <ItemGroup>
+    <Reference Update="STS2-RitsuLib.Runtime;STS2-RitsuLib;STS2-RitsuLib.Shared;STS2-RitsuLib.Settings;STS2-RitsuLib.Ui" Private="True" />
+
+    <Compile Include="Regression.cs" />
+    <Compile Include="Program.cs" />
+    <Compile Include="Headless.cs" />
+    <Compile Include="$(RepoDir)\src\**\*.cs" Exclude="$(RepoDir)\src\Net\SidecarProtocol.cs" />
+    <Compile Include="Transport.cs" />
+    <Reference Include="sts2" HintPath="$(GameAssemblies)\sts2.dll" Private="True" />
+    <Reference Include="0Harmony" HintPath="$(GameAssemblies)\0Harmony.dll" Private="True" />
+    <Reference Include="GodotSharp" HintPath="$(GameAssemblies)\GodotSharp.dll" Private="True" />
+  </ItemGroup>
+</Project>
