@@ -1,0 +1,5 @@
+Implemented M5 for shared relics and cards. Mouse users no longer get forced focus on the first reward, and relic tooltips move aside when they would cover a neighboring choice. Both drafts now use the vanilla ribbon, reward buttons, vote portraits, and live pointing hands. Contested rewards play the localized **开抢！！！** showdown, and uncontested and consolation awards use the native hand grab.
+
+Debug and Release with RitsuLib `0.114.0` and Compat with RitsuLib `0.113.0` all built with **0 warnings and 0 errors**. The M3 headless harness passed.
+
+The [Release DLL](<D:/Administrator/Desktop/Sts2SharedRewardRps/bin/Release/net9.0/SharedRewardRps.dll>) is ready for coordinator review. [Dev notes](<D:/Administrator/Desktop/Sts2SharedRewardRps/docs/dev_notes.md>) record the packed scene paths and cursor cleanup behavior. Live multiplayer rendering and cursor timing still need an in-game playtest. The Compat build used the installed `v0.114.0` game assembly, so the `v0.113.x` runtime remains unverified. Deployment was left to the coordinator.

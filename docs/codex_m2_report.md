@@ -1,0 +1,5 @@
+Implemented M2. Shared combat relics now draft from common slots using host-synced voting, `RePick` or `AutoAssign`, vanilla hand animations, and optional solo AI teammates. Multiplayer awards run through one RitsuLib managed action before the personal reward screen opens. Extra relic slots such as Black Star stay personal.
+
+The `v0.114.0` build passed with **0 warnings and 0 errors**. Headless checks matched vanilla winners and hand moves in 300 seeded fights and covered timeout skips, disconnect skips, and binary message handling.
+
+The [build](/D:/Administrator/Desktop/Sts2SharedRewardRps/bin/Debug/net9.0/SharedRewardRps.dll) is staged for coordinator review. Live multiplayer checksums, overlay rendering, and `v0.113.x` gameplay remain unverified. A disconnect during an already-open vanilla relic choice can still leave that choice waiting. [M2 dev notes](/D:/Administrator/Desktop/Sts2SharedRewardRps/docs/dev_notes.md:46)
