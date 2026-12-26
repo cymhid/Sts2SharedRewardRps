@@ -1,0 +1,12 @@
+bin/
+obj/
+dist/
+.vs/
+*.user
+*.suo
+.decompiled/*
+!.decompiled/m3check/
+.decompiled/m3check/*
+!.decompiled/m3check/M3Check.csproj
+!.decompiled/m3check/Program.cs
+!.decompiled/m3check/run.cmd

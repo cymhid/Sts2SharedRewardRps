@@ -1,0 +1,12 @@
+{
+  "id": "SharedRewardRps",
+  "name": "Shared Reward RPS",
+  "description": "Multiplayer shared post-combat card and relic reward pools with vanilla rock-paper-scissors hand animations.",
+  "author": "SharedRewardRps contributors",
+  "version": "1.2.1",
+  "min_game_version": "0.113.0",
+  "has_pck": false,
+  "has_dll": true,
+  "dependencies": ["STS2-RitsuLib"],
+  "affects_gameplay": true
+}
